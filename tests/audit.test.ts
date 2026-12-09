@@ -22,8 +22,23 @@ test("evaluateHeaders scores hardened configuration at 100 (A+)", () => {
 
 test("evaluateHeaders penalizes missing headers and X-Powered-By leak", () => {
   const res = evaluateHeaders({ "x-powered-by": "Express" }, false, null);
-  assert.equal(res.score, 0);
+  // 5 (cookie_flags when none set) + 5 (cors_policy when not wildcard+creds) = 10
+  assert.equal(res.score, 10);
   assert.equal(res.grade, "D");
+
+  const badCorsAndCookie = evaluateHeaders(
+    {
+      "access-control-allow-origin": "*",
+      "access-control-allow-credentials": "true",
+      "set-cookie": "sid=abc; Path=/",
+    },
+    true,
+    80,
+  );
+  const cookieCheck = badCorsAndCookie.checks.find((c) => c.key === "cookie_flags");
+  const corsCheck = badCorsAndCookie.checks.find((c) => c.key === "cors_policy");
+  assert.equal(cookieCheck?.ok, false);
+  assert.equal(corsCheck?.ok, false);
 });
 
 test("auditUrl scans a live local HTTP server accurately", async () => {
@@ -42,7 +57,7 @@ test("auditUrl scans a live local HTTP server accurately", async () => {
   try {
     const report = await auditUrl(`http://127.0.0.1:${addr.port}`);
     assert.equal(report.statusCode, 200);
-    // 20 (csp) + 15 (clickjacking) + 10 (nosniff) + 10 (referrer) + 10 (permissions/no leak) = 65
+    // 15 (csp) + 10 (clickjacking) + 10 (nosniff) + 10 (referrer) + 10 (permissions/no leak) + 5 (cookie) + 5 (cors) = 65
     assert.equal(report.score, 65);
     assert.equal(report.grade, "C");
   } finally {

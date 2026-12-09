@@ -15,10 +15,17 @@ export interface AuditReport {
   grade: "A+" | "A" | "B" | "C" | "D";
   sslDaysRemaining: number | null;
   sslIssuer: string | null;
+  hasSecurityTxt: boolean;
+  httpRedirectsToHttps: boolean | null;
   checks: SecurityCheckItem[];
 }
 
-export function evaluateHeaders(headers: Record<string, string | undefined>, isHttps: boolean, sslDaysRemaining: number | null): {
+export function evaluateHeaders(
+  headers: Record<string, string | undefined>,
+  isHttps: boolean,
+  sslDaysRemaining: number | null,
+  extras?: { setCookieHeader?: string; hasSecurityTxt?: boolean },
+): {
   score: number;
   grade: "A+" | "A" | "B" | "C" | "D";
   checks: SecurityCheckItem[];
@@ -31,6 +38,14 @@ export function evaluateHeaders(headers: Record<string, string | undefined>, isH
   const refPol = h("referrer-policy") ?? "";
   const permPol = h("permissions-policy") ?? "";
   const poweredBy = h("x-powered-by") ?? "";
+  const acao = h("access-control-allow-origin") ?? "";
+  const acac = h("access-control-allow-credentials") ?? "";
+  const setCookie = extras?.setCookieHeader ?? h("set-cookie") ?? "";
+
+  const corsBad = acao.trim() === "*" && acac.trim().toLowerCase() === "true";
+  const cookieOk =
+    !setCookie ||
+    (/httponly/i.test(setCookie) && /samesite=/i.test(setCookie) && (!isHttps || /secure/i.test(setCookie)));
 
   const checks: SecurityCheckItem[] = [
     {
@@ -50,15 +65,15 @@ export function evaluateHeaders(headers: Record<string, string | undefined>, isH
     {
       key: "csp",
       ok: csp.length >= 12 && !/default-src\s+\*/i.test(csp),
-      points: csp.length >= 12 && !/default-src\s+\*/i.test(csp) ? 20 : 0,
-      maxPoints: 20,
+      points: csp.length >= 12 && !/default-src\s+\*/i.test(csp) ? 15 : 0,
+      maxPoints: 15,
       value: csp ? `${csp.slice(0, 48)}...` : "Missing",
     },
     {
       key: "clickjacking",
       ok: /^(DENY|SAMEORIGIN)$/i.test(xfo.trim()) || /frame-ancestors/i.test(csp),
-      points: /^(DENY|SAMEORIGIN)$/i.test(xfo.trim()) || /frame-ancestors/i.test(csp) ? 15 : 0,
-      maxPoints: 15,
+      points: /^(DENY|SAMEORIGIN)$/i.test(xfo.trim()) || /frame-ancestors/i.test(csp) ? 10 : 0,
+      maxPoints: 10,
       value: xfo || (/frame-ancestors/i.test(csp) ? "CSP frame-ancestors" : "Missing"),
     },
     {
@@ -81,6 +96,20 @@ export function evaluateHeaders(headers: Record<string, string | undefined>, isH
       points: permPol.length > 0 && poweredBy === "" ? 10 : poweredBy === "" ? 5 : 0,
       maxPoints: 10,
       value: poweredBy ? `Leaks X-Powered-By: ${poweredBy}` : permPol || "No leak",
+    },
+    {
+      key: "cookie_flags",
+      ok: cookieOk,
+      points: cookieOk ? 5 : 0,
+      maxPoints: 5,
+      value: setCookie ? (cookieOk ? "HttpOnly/SameSite/Secure OK" : "Weak Set-Cookie flags") : "No cookies set",
+    },
+    {
+      key: "cors_policy",
+      ok: !corsBad,
+      points: !corsBad ? 5 : 0,
+      maxPoints: 5,
+      value: corsBad ? "Wildcard * with Credentials" : acao || "Restricted",
     },
   ];
 
@@ -122,7 +151,24 @@ export async function auditUrl(rawUrl: string): Promise<AuditReport> {
     ? await inspectTlsCertificate(url.hostname, url.port ? Number(url.port) : 443)
     : { daysRemaining: null, issuer: null };
 
-  const evaluated = evaluateHeaders(hdrMap, isHttps, tlsInfo.daysRemaining);
+  let hasSecurityTxt = false;
+  try {
+    const secRes = await fetch(`${url.origin}/.well-known/security.txt`, { method: "GET", signal: AbortSignal.timeout(4000) });
+    hasSecurityTxt = secRes.ok && (await secRes.text()).toLowerCase().includes("contact:");
+  } catch {}
+
+  let httpRedirectsToHttps: boolean | null = null;
+  if (isHttps) {
+    try {
+      const httpRes = await fetch(`http://${url.host}${url.pathname}`, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(4000) });
+      const loc = httpRes.headers.get("location") ?? "";
+      httpRedirectsToHttps = httpRes.status >= 300 && httpRes.status < 400 && loc.startsWith("https://");
+    } catch {
+      httpRedirectsToHttps = null;
+    }
+  }
+
+  const evaluated = evaluateHeaders(hdrMap, isHttps, tlsInfo.daysRemaining, { hasSecurityTxt });
   return {
     target: url.href,
     statusCode: res.status,
@@ -130,6 +176,8 @@ export async function auditUrl(rawUrl: string): Promise<AuditReport> {
     grade: evaluated.grade,
     sslDaysRemaining: tlsInfo.daysRemaining,
     sslIssuer: tlsInfo.issuer,
+    hasSecurityTxt,
+    httpRedirectsToHttps,
     checks: evaluated.checks,
   };
 }
