@@ -1,0 +1,23 @@
+{
+  "name": "site-security-ssl-audit-cli",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI & TypeScript library for auditing website TLS/SSL expiry, HSTS, CSP, X-Frame-Options, clickjacking & server header leaks with 0-100 scoring",
+  "type": "module",
+  "main": "dist/audit.js",
+  "bin": {
+    "site-audit": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test tests/audit.test.ts"
+  },
+  "keywords": ["security", "ssl", "tls", "csp", "hsts", "headers", "audit", "cli", "cybersecurity", "typescript"],
+  "author": "Mehmet Hilmi Özkan <https://mehmethilmiozkan.com>",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": { "node": ">=20.0.0" }
+}
