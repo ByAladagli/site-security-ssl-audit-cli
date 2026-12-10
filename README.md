@@ -33,3 +33,9 @@ node dist/cli.js https://mehmethilmiozkan.com --format markdown
 # Fail CI build if score drops below 90
 node dist/cli.js https://mehmethilmiozkan.com --min-score 90
 ```
+
+---
+
+## Sitenin SSL sertifikasını ve güvenlik ayarlarını kontrol edin
+
+Tarayıcı sitenizi güvensiz gösteriyorsa veya SSL sertifikanızın ne zaman biteceğini merak ediyorsanız [web sitesi güvenlik kontrolünü](https://mehmethilmiozkan.com/tr/guvenlik-analizi) kullanabilirsiniz. Bu depo sertifika ve bazı tarayıcı güvenlik ayarlarını denetleyen komut satırı aracıdır; kapsamlı sızma testi değildir.
